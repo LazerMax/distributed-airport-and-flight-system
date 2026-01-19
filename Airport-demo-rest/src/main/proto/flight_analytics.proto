@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package grpc.demo;
+
+option java_multiple_files = true;
+option java_package = "grpc.demo";
+option java_outer_classname = "FlightAnalyticsProto";
+
+service FlightAnalyticsService {
+  rpc CalculateFlightReliability (FlightReliabilityRequest) returns (FlightReliabilityResponse) {}
+}
+
+message FlightReliabilityRequest {
+  int64 flight_id = 1;
+  string airline_code = 2;
+  string aircraft_type = 3;
+}
+
+message FlightReliabilityResponse {
+  int64 flight_id = 1;
+  int32 reliability_score = 2;
+  string verdict = 3;
+  string details = 4;
+  string recommendation = 5;
+}

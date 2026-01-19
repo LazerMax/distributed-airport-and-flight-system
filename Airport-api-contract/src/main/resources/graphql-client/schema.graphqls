@@ -1,0 +1,95 @@
+type Airport {
+    id: ID!
+    name: String!
+    code: String!
+    departureFlights: [Flight!]!
+    arrivalFlights: [Flight!]!
+}
+
+type AirportPage {
+    content: [Airport!]!
+    pageNumber: Int!
+    pageSize: Int!
+    totalElements: Int!
+    totalPages: Int!
+    last: Boolean!
+}
+
+type Flight {
+    id: ID!
+    flightNumber: String!
+    departureAirport: Airport!
+    arrivalAirport: Airport!
+    departureTime: String!
+    arrivalTime: String!
+}
+
+type FlightPage {
+    content: [Flight!]!
+    pageNumber: Int!
+    pageSize: Int!
+    totalElements: Int!
+    totalPages: Int!
+    last: Boolean!
+}
+
+input AirportInput {
+    name: String!
+    code: String!
+}
+
+input FlightInput {
+    flightNumber: String!
+    departureAirportId: ID!
+    arrivalAirportId: ID!
+}
+
+input UpdateFlightInput {
+    flightNumber: String!
+    departureAirportId: ID!
+    arrivalAirportId: ID!
+}
+
+type Query {
+    airports: [Airport!]!
+    airportById(id: ID!): Airport
+    airportsByCode(code: String!): [Airport!]!
+    airportsPage(page: Int = 0, size: Int = 10): AirportPage!
+
+    flights: [Flight!]!
+    flightById(id: ID!): Flight
+    flightsByDepartureAirport(departureAirportId: ID!): [Flight!]!
+    flightsByArrivalAirport(arrivalAirportId: ID!): [Flight!]!
+    flightsPage(
+        departureAirportId: ID,
+        arrivalAirportId: ID,
+        page: Int = 0,
+        size: Int = 10
+    ): FlightPage!
+}
+
+type Mutation {
+    createAirport(input: AirportInput!): Airport!
+    updateAirport(id: ID!, input: AirportInput!): Airport!
+    deleteAirport(id: ID!): Boolean!
+
+    createFlight(input: FlightInput!): Flight!
+    updateFlight(id: ID!, input: UpdateFlightInput!): Flight!
+    deleteFlight(id: ID!): Boolean!
+
+    rateFlightReliability(
+        flightId: ID!
+        airlineCode: String!
+        aircraftType: String
+    ): FlightRatingResponse
+}
+
+type FlightRatingResponse {
+    flightId: ID!
+    airlineCode: String!
+    aircraftType: String
+    reliabilityScore: Int!
+    verdict: String!
+    message: String!
+    details: String
+}

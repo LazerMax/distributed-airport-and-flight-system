@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  # Только то что точно работает
+  - job_name: 'airport-ws'
+    metrics_path: '/actuator/prometheus'
+    static_configs:
+      - targets: ['airport-ws:8085']
+    scrape_interval: 30s
+  
+  # Health checks для мониторинга доступности
+  - job_name: 'services-health'
+    metrics_path: '/actuator/health'
+    static_configs:
+      - targets:
+        - 'airport-demo-rest:8083'
+        - 'airport-ws:8085'

@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Airport Events Monitor</title>
+    <style>
+        .connected { color: green; font-weight: bold; }
+        .disconnected { color: red; }
+        .event-card {
+            border: 2px solid #4CAF50;
+            margin: 10px;
+            padding: 15px;
+            border-radius: 8px;
+            background: #f9f9f9;
+        }
+        button {
+            padding: 10px;
+            margin: 5px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover { background: #45a049; }
+        button:disabled {
+            background: #cccccc;
+            cursor: not-allowed;
+        }
+        
+        /* Стили для кнопок симуляции */
+        .simulation-buttons {
+            margin-top: 10px;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            background: #f5f5f5;
+        }
+        
+        .simulation-buttons button {
+            background: #2196F3;
+            margin: 3px;
+            padding: 8px 12px;
+            font-size: 0.9em;
+        }
+        
+        .simulation-buttons button:hover {
+            background: #1976D2;
+        }
+    </style>
+</head>
+<body>
+    <h1>✈️ Аэропорт: Мониторинг событий</h1>
+    
+    <div>
+        Статус: <span id="connection-status" class="disconnected">Не подключено</span>
+        | Подключений: <span id="connection-count">0</span>
+    </div>
+    
+    <div>
+        <button id="connect-btn" onclick="connectWebSocket()">Подключиться</button>
+        <button onclick="clearEvents()">Очистить</button>
+    </div>
+    
+    <div id="events"></div>
+    
+    <script>
+        let socket = null;
+        let connectionCount = 0;
+        
+        function connectWebSocket() {
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                alert('Уже подключено!');
+                return;
+            }
+            
+            socket = new WebSocket('ws://localhost:8085/ws/flight-notifications');
+            
+            socket.onopen = () => {
+                console.log('✅ WebSocket подключен');
+                document.getElementById('connection-status').textContent = '✅ ПОДКЛЮЧЕНО';
+                document.getElementById('connection-status').className = 'connected';
+                document.getElementById('connect-btn').disabled = true;
+                
+                // Показываем тестовое сообщение при успешном подключении
+                displayEvent({
+                    type: 'CONNECTION_ESTABLISHED',
+                    message: 'WebSocket подключение установлено успешно',
+                    timestamp: new Date().toISOString()
+                });
+            };
+            
+            socket.onmessage = (event) => {
+                console.log('📩 Получено:', event.data);
+                try {
+                    const data = JSON.parse(event.data);
+                    displayEvent(data);
+                } catch (e) {
+                    console.error('Ошибка парсинга JSON:', e);
+                    displayEvent({ 
+                        raw: event.data, 
+                        type: 'RAW_MESSAGE',
+                        timestamp: new Date().toISOString()
+                    });
+                }
+            };
+            
+            socket.onerror = (error) => {
+                console.error('❌ Ошибка WebSocket:', error);
+                updateStatus('❌ ОШИБКА', 'disconnected');
+                
+                // Показываем ошибку
+                displayEvent({
+                    type: 'WEBSOCKET_ERROR',
+                    message: 'Ошибка подключения к WebSocket серверу',
+                    error: 'Проверьте, что приложение airportws запущено на порту 8085',
+                    timestamp: new Date().toISOString()
+                });
+            };
+            
+            socket.onclose = () => {
+                console.log('🔌 WebSocket закрыт');
+                updateStatus('🔌 ОТКЛЮЧЕНО', 'disconnected');
+                document.getElementById('connect-btn').disabled = false;
+                
+                // Автопереподключение через 5 секунд
+                setTimeout(() => {
+                    console.log('Попытка переподключения...');
+                    connectWebSocket();
+                }, 5000);
+            };
+        }
+        
+        function updateStatus(text, className) {
+            document.getElementById('connection-status').textContent = text;
+            document.getElementById('connection-status').className = className;
+        }
+        
+        function displayEvent(data) {
+            const eventsDiv = document.getElementById('events');
+            const card = document.createElement('div');
+            card.className = 'event-card';
+            
+            let html = '';
+            let title = '';
+            let icon = '📢';
+            
+            // Определяем иконку и заголовок по типу события
+            switch(data.type) {
+                case 'AIRPORT_CREATED':
+                    title = '🏗️ СОЗДАН АЭРОПОРТ';
+                    icon = '🏗️';
+                    html = `<h3>${title}</h3>
+                           <p><strong>Название:</strong> ${data.name || 'N/A'}</p>
+                           <p><strong>Код:</strong> ${data.code || 'N/A'}</p>
+                           <p><strong>ID:</strong> ${data.id || 'N/A'}</p>
+                           ${data.message ? `<p><strong>Сообщение:</strong> ${data.message}</p>` : ''}`;
+                    break;
+                    
+                case 'AIRPORT_UPDATED':
+                    title = '🔄 ОБНОВЛЕН АЭРОПОРТ';
+                    icon = '🔄';
+                    html = `<h3>${title}</h3>
+                           <p><strong>Новое название:</strong> ${data.name || 'N/A'}</p>
+                           <p><strong>Новый код:</strong> ${data.code || 'N/A'}</p>
+                           <p><strong>ID:</strong> ${data.id || 'N/A'}</p>
+                           ${data.previousName ? `<p><strong>Предыдущее название:</strong> ${data.previousName}</p>` : ''}
+                           ${data.previousCode ? `<p><strong>Предыдущий код:</strong> ${data.previousCode}</p>` : ''}
+                           ${data.message ? `<p><strong>Сообщение:</strong> ${data.message}</p>` : ''}`;
+                    break;
+                    
+                case 'AIRPORT_DELETED':
+                    title = '🗑️ УДАЛЕН АЭРОПОРТ';
+                    icon = '🗑️';
+                    html = `<h3>${title}</h3>
+                           <p><strong>Название:</strong> ${data.name || 'N/A'}</p>
+                           <p><strong>Код:</strong> ${data.code || 'N/A'}</p>
+                           <p><strong>ID:</strong> ${data.id || 'N/A'}</p>
+                           ${data.message ? `<p><strong>Сообщение:</strong> ${data.message}</p>` : ''}`;
+                    break;
+                    
+                case 'FLIGHT_CREATED':
+                    title = '✈️ СОЗДАН РЕЙС';
+                    icon = '✈️';
+                    html = `<h3>${title}</h3>
+                           <p><strong>Номер рейса:</strong> ${data.flightNumber || 'N/A'}</p>
+                           <p><strong>ID:</strong> ${data.id || 'N/A'}</p>
+                           ${data.departureAirportName ? `<p><strong>Отправление:</strong> ${data.departureAirportName}</p>` : ''}
+                           ${data.arrivalAirportName ? `<p><strong>Прибытие:</strong> ${data.arrivalAirportName}</p>` : ''}
+                           ${data.departureTime ? `<p><strong>Время вылета:</strong> ${new Date(data.departureTime).toLocaleString()}</p>` : ''}
+                           ${data.arrivalTime ? `<p><strong>Время прибытия:</strong> ${new Date(data.arrivalTime).toLocaleString()}</p>` : ''}
+                           ${data.message ? `<p><strong>Сообщение:</strong> ${data.message}</p>` : ''}`;
+                    break;
+                    
+                case 'FLIGHT_UPDATED':
+                    title = '🔄 ОБНОВЛЕН РЕЙС';
+                    icon = '🔄';
+                    html = `<h3>${title}</h3>
+                           <p><strong>Новый номер рейса:</strong> ${data.flightNumber || 'N/A'}</p>
+                           <p><strong>ID:</strong> ${data.id || 'N/A'}</p>
+                           ${data.previousFlightNumber ? `<p><strong>Предыдущий номер:</strong> ${data.previousFlightNumber}</p>` : ''}
+                           ${data.departureAirportName ? `<p><strong>Отправление:</strong> ${data.departureAirportName}</p>` : ''}
+                           ${data.arrivalAirportName ? `<p><strong>Прибытие:</strong> ${data.arrivalAirportName}</p>` : ''}
+                           ${data.message ? `<p><strong>Сообщение:</strong> ${data.message}</p>` : ''}`;
+                    break;
+                    
+                case 'FLIGHT_DELETED':
+                    title = '❌ УДАЛЕН РЕЙС';
+                    icon = '❌';
+                    html = `<h3>${title}</h3>
+                           <p><strong>Номер рейса:</strong> ${data.flightNumber || 'N/A'}</p>
+                           <p><strong>ID:</strong> ${data.id || 'N/A'}</p>
+                           ${data.departureAirportName ? `<p><strong>Отправление:</strong> ${data.departureAirportName}</p>` : ''}
+                           ${data.arrivalAirportName ? `<p><strong>Прибытие:</strong> ${data.arrivalAirportName}</p>` : ''}
+                           ${data.reason ? `<p><strong>Причина:</strong> ${data.reason}</p>` : ''}
+                           ${data.message ? `<p><strong>Сообщение:</strong> ${data.message}</p>` : ''}`;
+                    break;
+                    
+                case 'FLIGHT_RATED':
+                    title = '⭐ ОЦЕНЕНА НАДЕЖНОСТЬ РЕЙСА';
+                    icon = '⭐';
+                    const score = data.reliabilityScore || 0;
+                    const scoreColor = score >= 80 ? 'green' : score <= 50 ? 'red' : 'orange';
+                    html = `<h3>${title}</h3>
+                           <p><strong>ID рейса:</strong> ${data.flightId || data.id || 'N/A'}</p>
+                           <p><strong>Надежность:</strong> <span style="color: ${scoreColor}; font-weight: bold;">${score}%</span></p>
+                           <p><strong>Оценка:</strong> ${data.verdict || 'N/A'}</p>
+                           ${data.airlineCode ? `<p><strong>Код авиакомпании:</strong> ${data.airlineCode}</p>` : ''}
+                           ${data.aircraftType ? `<p><strong>Тип самолета:</strong> ${data.aircraftType}</p>` : ''}
+                           ${data.details ? `<p><strong>Детали:</strong> ${data.details}</p>` : ''}
+                           ${data.recommendation ? `<p><strong>Рекомендация:</strong> ${data.recommendation}</p>` : ''}
+                           ${data.message ? `<p><strong>Сообщение:</strong> ${data.message}</p>` : ''}`;
+                    break;
+                    
+                case 'CONNECTION_ESTABLISHED':
+                    title = '🔗 ПОДКЛЮЧЕНИЕ УСТАНОВЛЕНО';
+                    icon = '🔗';
+                    html = `<h3 style="color: green">${title}</h3>
+                           <p><strong>Сообщение:</strong> ${data.message || 'Соединение установлено'}</p>`;
+                    break;
+                    
+                case 'WEBSOCKET_ERROR':
+                    title = '⚠️ ОШИБКА ПОДКЛЮЧЕНИЯ';
+                    icon = '⚠️';
+                    html = `<h3 style="color: red">${title}</h3>
+                           <p><strong>Сообщение:</strong> ${data.message || 'Ошибка подключения'}</p>
+                           ${data.error ? `<p><strong>Ошибка:</strong> ${data.error}</p>` : ''}`;
+                    break;
+                    
+                case 'TEST_RESPONSE':
+                    title = '🧪 ТЕСТОВЫЙ ОТВЕТ';
+                    icon = '🧪';
+                    html = `<h3>${title}</h3>
+                           <p><strong>Сообщение:</strong> ${data.message || 'N/A'}</p>
+                           <p><strong>Отправлено:</strong> ${data.sentTo || 0} клиентам</p>
+                           <p><strong>Активных подключений:</strong> ${data.connections || 0}</p>`;
+                    break;
+                    
+                case 'RAW_MESSAGE':
+                    title = '📄 СЫРОЕ СООБЩЕНИЕ';
+                    icon = '📄';
+                    html = `<h3>${title}</h3>
+                           <p><strong>Содержимое:</strong> ${data.raw || 'Пусто'}</p>`;
+                    break;
+                    
+                default:
+                    // Для неизвестных типов отображаем все поля
+                    title = data.type ? `${data.type}` : '📢 СОБЫТИЕ';
+                    icon = data.type ? '📢' : '❓';
+                    html = `<h3>${title}</h3>`;
+                    for (const key in data) {
+                        if (key !== 'type' && key !== 'timestamp') {
+                            const value = typeof data[key] === 'object' ? JSON.stringify(data[key]) : data[key];
+                            html += `<p><strong>${key}:</strong> ${value}</p>`;
+                        }
+                    }
+            }
+            
+            // Добавляем временную метку
+            const timestamp = data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
+            html += `<p><small>${icon} ${timestamp}</small></p>`;
+            
+            card.innerHTML = html;
+            eventsDiv.prepend(card);
+            
+            // Обновляем счетчик подключений если пришла информация
+            if (data.activeConnections !== undefined || data.connections !== undefined) {
+                connectionCount = data.activeConnections || data.connections || 0;
+                document.getElementById('connection-count').textContent = connectionCount;
+            }
+            
+            // Прокручиваем к новому событию
+            setTimeout(() => {
+                card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }, 100);
+        }
+        
+        function clearEvents() {
+            if (confirm('Вы уверены, что хотите очистить все события?')) {
+                document.getElementById('events').innerHTML = '';
+                console.log('События очищены');
+            }
+        }
+        
+        // === ФУНКЦИИ СИМУЛЯЦИИ СОБЫТИЙ ===
+        
+        function simulateAirportCreated() {
+            const event = {
+                type: 'AIRPORT_CREATED',
+                id: Math.floor(Math.random() * 1000) + 100,
+                name: ['Шереметьево', 'Домодедово', 'Внуково', 'Пулково', 'Кольцово'][Math.floor(Math.random() * 5)],
+                code: ['SVO', 'DME', 'VKO', 'LED', 'SVX'][Math.floor(Math.random() * 5)],
+                message: 'Тестовое создание аэропорта',
+                timestamp: new Date().toISOString()
+            };
+            displayEvent(event);
+            console.log('Симулировано создание аэропорта:', event);
+        }
+        
+        function simulateAirportUpdated() {
+            const oldName = ['Старое название 1', 'Старое название 2'][Math.floor(Math.random() * 2)];
+            const oldCode = ['OLD1', 'OLD2'][Math.floor(Math.random() * 2)];
+            const newName = ['Новое название 1', 'Новое название 2'][Math.floor(Math.random() * 2)];
+            const newCode = ['NEW1', 'NEW2'][Math.floor(Math.random() * 2)];
+            
+            const event = {
+                type: 'AIRPORT_UPDATED',
+                id: Math.floor(Math.random() * 1000) + 100,
+                name: newName,
+                code: newCode,
+                previousName: oldName,
+                previousCode: oldCode,
+                message: `Обновлен аэропорт: ${oldName} (${oldCode}) → ${newName} (${newCode})`,
+                timestamp: new Date().toISOString()
+            };
+            displayEvent(event);
+            console.log('Симулировано обновление аэропорта:', event);
+        }
+        
+        function simulateAirportDeleted() {
+            const event = {
+                type: 'AIRPORT_DELETED',
+                id: Math.floor(Math.random() * 1000) + 100,
+                name: ['Удаленный аэропорт 1', 'Удаленный аэропорт 2'][Math.floor(Math.random() * 2)],
+                code: ['DEL1', 'DEL2'][Math.floor(Math.random() * 2)],
+                message: 'Тестовое удаление аэропорта',
+                timestamp: new Date().toISOString()
+            };
+            displayEvent(event);
+            console.log('Симулировано удаление аэропорта:', event);
+        }
+        
+        function simulateFlightCreated() {
+            const event = {
+                type: 'FLIGHT_CREATED',
+                id: Math.floor(Math.random() * 1000) + 100,
+                flightNumber: 'SU' + (Math.floor(Math.random() * 900) + 100),
+                departureAirportName: 'Шереметьево',
+                arrivalAirportName: 'Домодедово',
+                departureTime: new Date().toISOString(),
+                arrivalTime: new Date(Date.now() + 7200000).toISOString(),
+                message: 'Тестовое создание рейса',
+                timestamp: new Date().toISOString()
+            };
+            displayEvent(event);
+            console.log('Симулировано создание рейса:', event);
+        }
+        
+        function simulateFlightUpdated() {
+            const event = {
+                type: 'FLIGHT_UPDATED',
+                id: Math.floor(Math.random() * 1000) + 100,
+                flightNumber: 'SU' + (Math.floor(Math.random() * 900) + 100),
+                previousFlightNumber: 'SU' + (Math.floor(Math.random() * 900) + 100),
+                departureAirportName: 'Шереметьево',
+                arrivalAirportName: 'Домодедово',
+                message: 'Тестовое обновление рейса',
+                timestamp: new Date().toISOString()
+            };
+            displayEvent(event);
+            console.log('Симулировано обновление рейса:', event);
+        }
+        
+        function simulateFlightDeleted() {
+            const event = {
+                type: 'FLIGHT_DELETED',
+                id: Math.floor(Math.random() * 1000) + 100,
+                flightNumber: 'SU' + (Math.floor(Math.random() * 900) + 100),
+                departureAirportName: 'Шереметьево',
+                arrivalAirportName: 'Домодедово',
+                reason: 'Тестовая отмена рейса',
+                message: 'Тестовое удаление рейса',
+                timestamp: new Date().toISOString()
+            };
+            displayEvent(event);
+            console.log('Симулировано удаление рейса:', event);
+        }
+        
+        function simulateFlightRated() {
+            const score = Math.floor(Math.random() * 101);
+            const verdict = score >= 80 ? 'RELIABLE' : score <= 50 ? 'UNRELIABLE' : 'NEUTRAL';
+            const event = {
+                type: 'FLIGHT_RATED',
+                flightId: Math.floor(Math.random() * 1000) + 100,
+                reliabilityScore: score,
+                verdict: verdict,
+                airlineCode: 'SU',
+                aircraftType: 'A320',
+                details: 'Тестовая оценка надежности рейса',
+                recommendation: score >= 80 ? 'Высокая надежность' : 'Средняя надежность',
+                message: `Рейс оценен на ${score}% (${verdict})`,
+                timestamp: new Date().toISOString()
+            };
+            displayEvent(event);
+            console.log('Симулировано оценка рейса:', event);
+        }
+        
+        // Автоподключение при загрузке
+        window.onload = function() {
+            connectWebSocket();
+        };
+    </script>
+</body>
+</html>
